@@ -14,6 +14,36 @@ final class MathImageTests: XCTestCase {
         try? pngData.write(to: imageFileURL, options: [.atomicWrite])
         //print("\(#function) \(imageFileURL.path)")
     }
+    func testBoundedAsImageRejectsOversizedLogicalAndPixelBudgets() {
+        // 1. Valid formula rejected when maxSize is smaller than its natural dimensions.
+        var tightSize = MathImage(latex: #"\frac{a+b}{c+d}"#, fontSize: 18, textColor: .black, labelMode: .text)
+        let (err1, img1, info1) = tightSize.asImage(maxSize: CGSize(width: 8, height: 8), maxPixelCount: 1_000_000, scale: 2.0)
+        XCTAssertNil(err1)
+        XCTAssertNil(img1)
+        XCTAssertNil(info1)
+
+        // 2. Valid formula rejected when pixel area exceeds maxPixelCount at 3x scale.
+        var tightPixels = MathImage(latex: #"\frac{a+b}{c+d}"#, fontSize: 18, textColor: .black, labelMode: .text)
+        let (err2, img2, info2) = tightPixels.asImage(maxSize: CGSize(width: 500, height: 500), maxPixelCount: 64, scale: 3.0)
+        XCTAssertNil(err2)
+        XCTAssertNil(img2)
+        XCTAssertNil(info2)
+
+        // 3. Explicit huge \rule rejected cleanly before any bitmap allocation.
+        var hugeRule = MathImage(latex: #"\rule{5000pt}{5000pt}"#, fontSize: 16, textColor: .black, labelMode: .text)
+        let (err3, img3, info3) = hugeRule.asImage(maxSize: CGSize(width: 1000, height: 320), maxPixelCount: 1_000_000, scale: 3.0)
+        XCTAssertNil(err3)
+        XCTAssertNil(img3)
+        XCTAssertNil(info3)
+
+        // 4. Same valid formula succeeds when within budget.
+        var ok = MathImage(latex: #"\frac{a+b}{c+d}"#, fontSize: 18, textColor: .black, labelMode: .text)
+        let (err4, img4, info4) = ok.asImage(maxSize: CGSize(width: 500, height: 200), maxPixelCount: 1_000_000, scale: 2.0)
+        XCTAssertNil(err4)
+        XCTAssertNotNil(img4)
+        XCTAssertNotNil(info4)
+    }
+
     func testMathImageScript() throws {
         let latex = Latex.samples.randomElement()!
         let mathfont = MathFont.allCases.randomElement()!
