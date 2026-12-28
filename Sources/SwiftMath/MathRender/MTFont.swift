@@ -32,7 +32,8 @@ public class MTFont {
         self.init()
         //print("Loading font \(name)")
         let bundle = MTFont.fontBundle
-        let fontPath = bundle.path(forResource: name, ofType: "otf")
+        let resolvedName = bundle.path(forResource: name, ofType: "otf") != nil ? name : "latinmodern-math"
+        let fontPath = bundle.path(forResource: resolvedName, ofType: "otf")
         let fontDataProvider = CGDataProvider(filename: fontPath!)
         self.defaultCGFont = CGFont(fontDataProvider!)!
         //print("Num glyphs: \(self.defaultCGFont.numberOfGlyphs)")
@@ -40,7 +41,7 @@ public class MTFont {
         self.ctFont = CTFontCreateWithGraphicsFont(self.defaultCGFont, size, nil, nil);
         
         //print("Loading associated .plist")
-        let mathTablePlist = bundle.url(forResource:name, withExtension:"plist")
+        let mathTablePlist = bundle.url(forResource: resolvedName, withExtension: "plist")
         self.rawMathTable = NSDictionary(contentsOf: mathTablePlist!)
         self.mathTable = MTFontMathTable(withFont:self, mathTable:rawMathTable!)
     }

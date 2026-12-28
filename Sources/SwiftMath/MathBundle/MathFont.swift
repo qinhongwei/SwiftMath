@@ -108,9 +108,18 @@ private class BundleManager {
                                                 qos: .userInitiated,
                                                 attributes: .concurrent)
 
+    private func resolvedResourceName(for mathFont: MathFont, in bundle: Bundle) -> String {
+        if bundle.path(forResource: mathFont.rawValue, ofType: "otf") != nil,
+           bundle.url(forResource: mathFont.rawValue, withExtension: "plist") != nil {
+            return mathFont.rawValue
+        }
+        return MathFont.latinModernFont.rawValue
+    }
+
     private func registerCGFont(mathFont: MathFont) throws {
         guard let frameworkBundleURL = Bundle.module.url(forResource: "mathFonts", withExtension: "bundle"),
-              let resourceBundleURL = Bundle(url: frameworkBundleURL)?.path(forResource: mathFont.rawValue, ofType: "otf") else {
+              let fontBundle = Bundle(url: frameworkBundleURL),
+              let resourceBundleURL = fontBundle.path(forResource: resolvedResourceName(for: mathFont, in: fontBundle), ofType: "otf") else {
             throw FontError.fontPathNotFound
         }
         guard let fontData = NSData(contentsOfFile: resourceBundleURL), let dataProvider = CGDataProvider(data: fontData) else {
@@ -126,18 +135,20 @@ private class BundleManager {
         /// In particular it does not have the math italic characters which breaks our variable rendering.
         /// So we first load a CGFont from the file and then convert it to a CTFont.
         var errorRef: Unmanaged<CFError>? = nil
-        guard CTFontManagerRegisterGraphicsFont(defaultCGFont, &errorRef) else {
-            throw FontError.registerFailed
+        if !CTFontManagerRegisterGraphicsFont(defaultCGFont, &errorRef) {
+            // When another font case falls back to the same already-registered latinmodern-math font,
+            // CoreText returns kCTFontManagerErrorAlreadyRegistered; keep the loaded CGFont.
+            if let cfError = errorRef?.takeRetainedValue(),
+               CFErrorGetCode(cfError) != CTFontManagerError.alreadyRegistered.rawValue {
+                throw FontError.registerFailed
+            }
         }
-        let postsript  = (defaultCGFont.postScriptName as? String) ?? ""
-        let cgfontName = (defaultCGFont.fullName as? String) ?? ""
-        let threadName = Thread.isMainThread ? "main" : "global"
-        debugPrint("mathFonts bundle resource: \(mathFont.rawValue), font: \(cgfontName), ps: \(postsript) registered on \(threadName).")
     }
     
     private func registerMathTable(mathFont: MathFont) throws {
         guard let frameworkBundleURL = Bundle.module.url(forResource: "mathFonts", withExtension: "bundle"),
-              let mathTablePlist = Bundle(url: frameworkBundleURL)?.url(forResource: mathFont.rawValue, withExtension:"plist") else {
+              let fontBundle = Bundle(url: frameworkBundleURL),
+              let mathTablePlist = fontBundle.url(forResource: resolvedResourceName(for: mathFont, in: fontBundle), withExtension: "plist") else {
             throw FontError.fontPathNotFound
         }
         guard let rawMathTable = NSDictionary(contentsOf: mathTablePlist),
@@ -147,9 +158,6 @@ private class BundleManager {
         }
         
         rawMathTables[mathFont] = rawMathTable
-        
-        let threadName = Thread.isMainThread ? "main" : "global"
-        debugPrint("mathFonts bundle resource: \(mathFont.rawValue).plist registered on \(threadName).")
     }
     
     private func onDemandRegistration(mathFont: MathFont) {
